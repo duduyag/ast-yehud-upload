@@ -79,8 +79,6 @@
     <div class="name" id="curName"></div>
     <button class="newbtn" id="pNew" type="button">חדש</button>
   </div>
-  <label for="day">תאריך צילום (ריק = אוטומטי לפי הקובץ)</label>
-  <input type="date" id="day">
 
   <label class="pick">📷 צלם<input type="file" id="cam" accept="image/*" capture="environment"></label>
   <label class="pick alt">🖼️ בחר מהגלריה / PDF<input type="file" id="lib" accept="image/*,application/pdf" multiple></label>
@@ -152,7 +150,7 @@
   $('pOk').onclick = confirmName;
   $('patient').addEventListener('keydown', e => { if (e.key === 'Enter') confirmName(); });
   $('pNew').onclick = () => {
-    $('patient').value = ''; $('day').value = ''; status('');
+    $('patient').value = ''; status('');
     showPatient(); $('patient').focus();
   };
 
@@ -223,9 +221,8 @@
   async function add(files, fromCamera) {
     await dbReady;
     const patient = $('patient').value.replace(/\s+/g, ' ').trim();
-    const chosenDay = $('day').value;
     for (const f of files) {
-      let day = chosenDay;
+      let day = '';
       if (!day && /jpe?g/i.test(f.type)) day = exifDay(await f.slice(0, 262144).arrayBuffer());
       const rec = {
         id: Date.now() + '-' + Math.random().toString(36).slice(2, 8),
