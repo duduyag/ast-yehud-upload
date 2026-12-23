@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="AST יהוד">
+<meta name="theme-color" content="#0b3d66">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.json">
+<title>מרפאת AST יהוד</title>
+<style>
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { font-family:system-ui,-apple-system,Arial,sans-serif; max-width:480px; margin:0 auto; background:#f5f7f9; color:#17212b;
+         padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 24px); }
+  .brand { background:#0b3d66; color:#fff; text-align:center; border-radius:14px; padding:16px 10px; position:relative; }
+  .brand h1 { margin:0; font-size:32px; } .brand p { margin:6px 0 0; font-size:15px; opacity:.9; }
+  .pill { position:absolute; top:10px; left:10px; font-size:12px; padding:4px 9px; border-radius:99px; background:rgba(255,255,255,.15); display:flex; gap:5px; align-items:center; }
+  .dot { width:8px; height:8px; border-radius:50%; background:#fbbf24; }
+  .pill.on .dot { background:#4ade80; } .pill.off .dot { background:#f87171; }
+  .acct { background:#fff; color:#0b3d66; border:2px solid #0b3d66; border-radius:12px; padding:9px 12px; margin-top:12px; font-size:14px; text-align:center; }
+  .acct b { direction:ltr; unicode-bidi:isolate; }
+  label { display:block; margin:14px 0 4px; font-weight:600; }
+  input[type=text], input[type=date], input[type=url] { width:100%; font-size:18px; padding:12px; border:1px solid #bcc6d0; border-radius:10px; background:#fff; }
+  .pick { display:block; width:100%; text-align:center; font-size:19px; padding:16px; margin-top:12px; border:0; border-radius:12px; background:#0b6bcb; color:#fff; font-weight:600; }
+  .pick.alt { background:#4a5a6a; }
+  .pick:active { transform:scale(.98); }
+  input[type=file] { display:none; }
+  .list { list-style:none; padding:0; margin:14px 0 0; display:flex; flex-direction:column; gap:8px; }
+  .item { display:flex; gap:10px; align-items:center; background:#fff; border-radius:12px; padding:8px; border:1px solid #e3e8ee; }
+  .thumb { width:54px; height:54px; border-radius:8px; object-fit:cover; background:#e9eef3; flex:none; display:flex; align-items:center; justify-content:center; font-size:22px; }
+  .meta { flex:1; min-width:0; } .meta b { display:block; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .meta span { font-size:12px; color:#5b6b7b; }
+  .bar { height:5px; background:#e3e8ee; border-radius:3px; margin-top:6px; overflow:hidden; }
+  .bar i { display:block; height:100%; width:0; background:#0b6bcb; transition:width .3s; }
+  .item.done .bar i { background:#16a34a; } .item.err .bar i { background:#dc2626; }
+  #status { margin-top:14px; font-weight:600; min-height:1.2em; }
+  .warn { background:#fde8e8; color:#9b1c1c; padding:12px; border-radius:12px; font-size:14px; margin-top:12px; display:none; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<header class="brand">
+  <div id="conn" class="pill"><span class="dot"></span><span id="connTxt">מתחבר…</span></div>
+  <h1>מרפאת <bdi>AST</bdi> יהוד</h1>
+  <p>אפליקציה ייעודית לקבצי המרפאה בלבד</p>
+</header>
+<div class="acct">📁 הקבצים נשמרים בחשבון <b>dududent@gmail.com</b></div>
+<div id="warn" class="warn"></div>
+
+<div id="setup" class="hidden">
+  <label>כתובת השרת (Web app URL)</label>
+  <input id="sUrl" type="url" dir="ltr">
+  <label>מפתח גישה</label>
+  <input id="sKey" type="text" dir="ltr" autocomplete="off">
+  <button class="pick" id="sSave">שמור</button>
+</div>
+
+<div id="main" class="hidden">
+  <label for="patient">שם מטופל</label>
+  <input type="text" id="patient" autocomplete="off" enterkeyhint="done">
+  <label for="day">תאריך צילום (ריק = אוטומטי לפי הקובץ)</label>
+  <input type="date" id="day">
+
+  <label class="pick">📷 צלם<input type="file" id="cam" accept="image/*" capture="environment"></label>
+  <label class="pick alt">🖼️ בחר מהגלריה / PDF<input type="file" id="lib" accept="image/*,application/pdf" multiple></label>
+
+  <div id="status" role="status"></div>
+  <ul class="list" id="list"></ul>
+</div>
+
+<script>
+(() => {
+  const CHUNK = 8 * 1024 * 1024;   // multiple of 256 KB
+  const $ = id => document.getElementById(id);
+
+  // ---------- config from the setup link (?s=…&k=…) ----------
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('s')) localStorage.setItem('ast_s', qs.get('s'));
+  if (qs.get('k')) localStorage.setItem('ast_k', qs.get('k'));
+  let S = localStorage.getItem('ast_s') || '', K = localStorage.getItem('ast_k') || '';
+
+  const warn = t => { $('warn').textContent = t || ''; $('warn').style.display = t ? 'block' : 'none'; };
+  const conn = (cls, t) => { $('conn').className = 'pill ' + cls; $('connTxt').textContent = t; };
+  const status = t => { $('status').textContent = t || ''; };
+
+  async function api(action, extra = {}) {
+    const r = await fetch(S, { method: 'POST', body: JSON.stringify(Object.assign({ action, key: K }, extra)) });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'שגיאה');
+    return j;
+  }
+
+  if (!S || !K) {
+    $('setup').classList.remove('hidden'); conn('off', 'לא מוגדר');
+    $('sSave').onclick = () => {
+      S = $('sUrl').value.trim(); K = $('sKey').value.trim(); if (!S || !K) return;
+      localStorage.setItem('ast_s', S); localStorage.setItem('ast_k', K); location.reload();
+    };
+    return;
+  }
+  $('main').classList.remove('hidden');
+
+  // ---------- connection ----------
+  let online = false;
+  async function ping() {
+    try { await api('ping'); online = true; conn('on', 'מחובר'); warn(''); pump(); }
+    catch (e) {
+      online = false;
+      if (String(e.message).includes('bad key')) { conn('off', 'מפתח שגוי'); warn('הקישור אינו תקף יותר. פתחו את קישור ההגדרה החדש.'); }
+      else conn('off', 'אין חיבור');
+    }
+  }
+  ping(); setInterval(ping, 15000);
+  window.addEventListener('online', ping);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) ping(); });
+
+  // ---------- patient name & date are remembered ----------
+  $('patient').value = localStorage.getItem('ast_patient') || '';
+  $('patient').addEventListener('input', () => localStorage.setItem('ast_patient', $('patient').value));
+  $('patient').addEventListener('change', () => pump());
+
+  // ---------- EXIF date of a JPEG (DateTimeOriginal) ----------
+  function exifDay(buf) {
+    try {
+      const v = new DataView(buf);
+      if (v.getUint16(0) !== 0xFFD8) return '';
+      let p = 2;
+      while (v.getUint16(p) !== 0xFFE1 || v.getUint32(p + 4) !== 0x45786966) {
+        if (v.getUint16(p) === 0xFFDA) return '';
+        p += 2 + v.getUint16(p + 2);
+      }
+      const t = p + 10, le = v.getUint16(t) === 0x4949;
+      const u16 = o => v.getUint16(t + o, le), u32 = o => v.getUint32(t + o, le);
+      const find = (ifd, tag) => {
+        for (let i = 0; i < u16(ifd); i++) { const e = ifd + 2 + i * 12; if (u16(e) === tag) return u32(e + 8); }
+      };
+      const sub = find(u32(4), 0x8769);
+      const at = sub && find(sub, 0x9003);
+      if (!at) return '';
+      let s = ''; for (let i = 0; i < 10; i++) s += String.fromCharCode(v.getUint8(t + at + i));
+      const m = s.match(/^((?:19|20)\d\d):(\d\d):(\d\d)$/);
+      return m ? m[1] + '-' + m[2] + '-' + m[3] : '';
+    } catch (e) { return ''; }
+  }
+
+  // ---------- capture -> upload immediately ----------
+  for (const id of ['cam', 'lib'])
+    $(id).onchange = e => { add([...e.target.files], id === 'cam'); e.target.value = ''; };
+
+  // ---------- persistent queue (IndexedDB) ----------
+  let db;
+  const dbReady = new Promise(res => {
+    const r = indexedDB.open('ast-upload', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('jobs', { keyPath: 'id' });
+    r.onsuccess = () => { db = r.result; res(); }; r.onerror = () => res();
+  });
+  const tx = (mode, fn) => new Promise(res => {
+    if (!db) return res();
+    const t = db.transaction('jobs', mode); const out = fn(t.objectStore('jobs'));
+    t.oncomplete = () => res(out && out.result); t.onerror = () => res();
+  });
+  const saveJob = j => tx('readwrite', s => s.put(j.rec));
+  const dropJob = j => tx('readwrite', s => s.delete(j.rec.id));
+
+  const queue = []; let busy = false, sent = 0, seq = 0, lock = null;
+
+  function render(job) {
+    const li = document.createElement('li'); li.className = 'item';
+    let th;
+    if ((job.rec.mime || '').startsWith('image/')) { th = document.createElement('img'); th.src = URL.createObjectURL(job.rec.blob); }
+    else { th = document.createElement('div'); th.textContent = '📄'; }
+    th.className = 'thumb';
+    const meta = document.createElement('div'); meta.className = 'meta';
+    meta.innerHTML = '<b></b><span></span><div class="bar"><i></i></div>';
+    meta.querySelector('b').textContent = job.rec.patient || '(ללא שם)';
+    li.append(th, meta); $('list').prepend(li);
+    job.el = li; job.txt = meta.querySelector('span'); job.bar = meta.querySelector('i');
+    setJob(job, 'ממתין', 0);
+  }
+  function setJob(job, text, pct, cls) {
+    job.txt.textContent = text + ' · ' + (job.rec.blob.size / 1048576).toFixed(1) + ' MB';
+    job.bar.style.width = Math.round(pct * 100) + '%';
+    job.el.className = 'item' + (cls ? ' ' + cls : '');
+  }
+
+  async function add(files, fromCamera) {
+    await dbReady;
+    const patient = $('patient').value.replace(/\s+/g, ' ').trim();
+    const chosenDay = $('day').value;
+    for (const f of files) {
+      let day = chosenDay;
+      if (!day && /jpe?g/i.test(f.type)) day = exifDay(await f.slice(0, 262144).arrayBuffer());
+      const rec = {
+        id: Date.now() + '-' + Math.random().toString(36).slice(2, 8),
+        blob: f, patient, day, mime: f.type || 'application/octet-stream',
+        takenAt: fromCamera ? Date.now() : (f.lastModified || Date.now()),
+        index: ++seq, uploadUrl: '', offset: 0
+      };
+      const job = { rec, tries: 0 }; queue.push(job); render(job); await saveJob(job);
+    }
+    pump();
+  }
+
+  dbReady.then(() => tx('readonly', s => s.getAll())).then(recs => {
+    (recs || []).forEach(rec => { const job = { rec, tries: 0 }; queue.push(job); render(job); });
+    pump();
+  });
+
+  const b64 = blob => new Promise((res, rej) => {
+    const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || '');
+    r.onerror = () => rej(r.error); r.readAsDataURL(blob);
+  });
+  async function wake(on) {
+    try {
+      if (on && !lock && navigator.wakeLock) lock = await navigator.wakeLock.request('screen');
+      if (!on && lock) { await lock.release(); lock = null; }
+    } catch {}
+  }
+
+  async function pump() {
+    if (busy || !queue.length || !online) { if (!queue.length) wake(false); return; }
+    const job = queue[0], r = job.rec;
+    if (!r.patient) {   // photo taken before a name was typed: use the name once it is entered
+      const name = $('patient').value.replace(/\s+/g, ' ').trim();
+      if (!name) { status('הזן שם מטופל - ההעלאה תתחיל אוטומטית'); setJob(job, 'ממתין לשם מטופל', 0); return; }
+      r.patient = name; job.el.querySelector('b').textContent = name; await saveJob(job);
+    }
+    busy = true; wake(true);
+    const total = r.blob.size;
+    try {
+      if (!r.uploadUrl) {
+        setJob(job, 'מתחיל…', 0);
+        const j = await api('init', { patient: r.patient, day: r.day, takenAt: r.takenAt, index: r.index, mimeType: r.mime, size: total });
+        r.uploadUrl = j.uploadUrl; r.offset = 0; r.folder = j.folder; await saveJob(job);
+      }
+      while (true) {
+        setJob(job, 'מעלה ' + Math.round(r.offset / total * 100) + '%', r.offset / total);
+        const part = r.blob.slice(r.offset, Math.min(r.offset + CHUNK, total));
+        const j = await api('chunk', { uploadUrl: r.uploadUrl, start: r.offset, total, data: await b64(part) });
+        if (j.done) break;
+        r.offset = j.next; await saveJob(job);
+      }
+      queue.shift(); await dropJob(job);
+      setJob(job, '✓ נשמר' + (r.folder ? ' · ' + r.folder : ''), 1, 'done');
+      sent++; status('✅ הועלו ' + sent + ' קבצים');
+      busy = false; pump();
+    } catch (e) {
+      job.tries++;
+      if (job.tries % 4 === 0) { r.uploadUrl = ''; r.offset = 0; await saveJob(job); }
+      setJob(job, 'מנסה שוב… (' + e.message + ')', r.offset / total, 'err');
+      busy = false;
+      setTimeout(pump, Math.min(30000, 2000 * 2 ** Math.min(job.tries, 4)));
+    }
+  }
+
+  window.addEventListener('beforeunload', e => { if (queue.length) { e.preventDefault(); e.returnValue = ''; } });
+})();
+</script>
+</body>
+</html>
