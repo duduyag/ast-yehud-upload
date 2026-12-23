@@ -42,6 +42,11 @@
   .item.done .bar i { background:#16a34a; } .item.err .bar i { background:#dc2626; }
   #status { margin-top:14px; font-weight:600; min-height:1.2em; }
   .warn { background:#fde8e8; color:#9b1c1c; padding:12px; border-radius:12px; font-size:14px; margin-top:12px; display:none; }
+  .cur { background:#fff; border:1px solid #e3e0ea; border-radius:14px; padding:12px; margin-top:14px; display:flex; flex-direction:column; align-items:center; gap:8px; text-align:center; }
+  .cur small { color:#6b6478; font-size:13px; }
+  .cur .name { font-size:24px; font-weight:700; color:#5b2d8e; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .newbtn { background:none; border:1.5px solid #5b2d8e; color:#5b2d8e; border-radius:10px; padding:7px 28px; font-size:16px; font-weight:600; }
+  .okbtn { display:block; width:100%; margin-top:10px; padding:12px; border:0; border-radius:10px; background:#5b2d8e; color:#fff; font-size:17px; font-weight:600; }
   .hidden { display:none !important; }
 </style>
 </head>
@@ -64,8 +69,16 @@
 </div>
 
 <div id="main" class="hidden">
-  <label for="patient">שם מטופל</label>
-  <input type="text" id="patient" autocomplete="off" enterkeyhint="done">
+  <div id="pickBox">
+    <label for="patient">שם מטופל</label>
+    <input type="text" id="patient" autocomplete="off" enterkeyhint="done" placeholder="הקלד שם מלא">
+    <button class="okbtn" id="pOk" type="button">המשך</button>
+  </div>
+  <div id="curBox" class="cur hidden">
+    <small>מצלם עבור</small>
+    <div class="name" id="curName"></div>
+    <button class="newbtn" id="pNew" type="button">חדש</button>
+  </div>
   <label for="day">תאריך צילום (ריק = אוטומטי לפי הקובץ)</label>
   <input type="date" id="day">
 
@@ -123,9 +136,25 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ping(); });
 
   // ---------- patient name & date are remembered ----------
-  $('patient').value = localStorage.getItem('ast_patient') || '';
-  $('patient').addEventListener('input', () => localStorage.setItem('ast_patient', $('patient').value));
-  $('patient').addEventListener('change', () => pump());
+  localStorage.removeItem('ast_patient');   // always start with an empty name
+  $('patient').value = '';
+  const cleanName = () => $('patient').value.replace(/\s+/g, ' ').trim();
+  function showPatient() {
+    const name = cleanName();
+    $('pickBox').classList.toggle('hidden', !!name);
+    $('curBox').classList.toggle('hidden', !name);
+    $('curName').textContent = name;
+  }
+  function confirmName() {
+    if (cleanName().length < 2) { $('patient').focus(); return; }
+    $('patient').blur(); showPatient(); status(''); pump();
+  }
+  $('pOk').onclick = confirmName;
+  $('patient').addEventListener('keydown', e => { if (e.key === 'Enter') confirmName(); });
+  $('pNew').onclick = () => {
+    $('patient').value = ''; $('day').value = ''; status('');
+    showPatient(); $('patient').focus();
+  };
 
   // ---------- EXIF date of a JPEG (DateTimeOriginal) ----------
   function exifDay(buf) {
